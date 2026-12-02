@@ -1,0 +1,14 @@
+# Training outputs and downloaded weights
+output/
+pretrained_weights/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

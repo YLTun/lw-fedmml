@@ -4,16 +4,17 @@ import torch
 
 @dataclass
 class Config:
+    # Defaults follow the main setting of the paper (Section V-A).
     device: torch.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
     train_img_dir: str = '../datasets/ADVANCE/train/vision'     # Change according to your path.
     train_audio_dir: str = '../datasets/ADVANCE/train/sound'    # Change according to your path.
-    
+
     val_img_dir: str = '../datasets/ADVANCE/test/vision'        # Change according to your path.
     val_audio_dir: str = '../datasets/ADVANCE/test/sound'       # Change according to your path.
 
     img_size: int = 224                 # 64, 96, 128, 224
-    batch_size: int = 16                # 16 
+    batch_size: int = 16                # 16
     num_workers: int = 2
     prefetch_factor: int = 2
     save_epoch = 15
@@ -49,7 +50,7 @@ class Config:
     temperature: float = 0.05
 
     num_local_epochs: int = 3
-    num_clients: int = 40
+    num_clients: int = 10              # 10, 40
     active_num_clients: int = None     # 10, None
     beta: float = 0.5
 
@@ -64,7 +65,7 @@ class Config:
     stage_head_lr: tuple[float] = (1e-4, 1e-4, 1e-4, 1e-4, 1e-4, 1e-4)
     stage_pred_head_lr: tuple[float] = (1e-4, 1e-4, 1e-4, 1e-4, 1e-4, 1e-4)
 
-    # set_num: str = '90_uni_lr' 
+    # set_num: str = '90_uni_lr'
     # num_stages: int = 6
     # num_epochs: tuple[int] = (15, 15, 15, 15, 15, 15)
     # num_img_layers: tuple[int] = (2, 2, 2, 2, 2, 2)
@@ -74,7 +75,7 @@ class Config:
     # stage_audio_lr: tuple[float] = (1e-5, 1e-5, 1e-5, 1e-5, 1e-5, 3e-5)
     # stage_head_lr: tuple[float] = (1e-4, 1e-4, 1e-4, 1e-4, 1e-4, 1e-4)
     # stage_pred_head_lr: tuple[float] = (1e-4, 1e-4, 1e-4, 1e-4, 1e-4, 1e-4)
-    
 
-   
+
+
 

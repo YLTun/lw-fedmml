@@ -2,13 +2,13 @@ import collections
 import torch
 
 def weighted_averaging(w_list, num_sample_list):
-    
+
     num_total_samples = sum(num_sample_list)
     keys = w_list[0].keys()
     w_avg = collections.OrderedDict()
 
     device = w_list[0][list(keys)[0]].device
-    
+
     for k in keys:
         w_avg[k] = torch.zeros(w_list[0][k].size()).to(device)   # Reshape w_avg to match local weights.
 

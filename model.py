@@ -14,7 +14,7 @@ class ReshapeLayer(torch.nn.Module):
 class PredictionHead(nn.Module):
     def __init__(self, embedding_dim, hidden_dim, num_classes, num_layers=2, dropout=0.,):
         super().__init__()
-        
+
         mlp = []
         for layer_idx in range(num_layers):
             dim_1 = embedding_dim if layer_idx == 0 else hidden_dim
@@ -70,11 +70,11 @@ class ImageEncoder(nn.Module):
             self.model = ViTModel.from_pretrained(model_name)
         else:
             raise ValueError('config or model_name required.')
-            
+
         for p in self.model.parameters():
             p.requires_grad = is_trainable
 
-        # We are using the CLS token hidden representation as the sentence's embedding.
+        # Use the CLS token's hidden state as the image embedding.
         self.target_token_idx = 0
 
     def forward(self, x, interpolate_pos_encoding=False):
@@ -100,7 +100,7 @@ class TextEncoder(nn.Module):
         for p in self.model.parameters():
             p.requires_grad = is_trainable
 
-        # We are using the CLS token hidden representation as the sentence's embedding.
+        # Use the CLS token's hidden state as the sentence embedding.
         self.target_token_idx = 0
 
     def forward(self, input_ids, attention_mask):
@@ -123,11 +123,11 @@ class AudioEncoder(nn.Module):
             self.model = ASTModel.from_pretrained(model_name)
         else:
             raise ValueError('config or model_name required.')
-            
+
         for p in self.model.parameters():
             p.requires_grad = is_trainable
 
-        # We are using the CLS token hidden representation as the sentence's embedding.
+        # Use the CLS token's hidden state as the audio embedding.
         self.target_token_idx = 0
 
     def forward(self, x):
@@ -153,12 +153,12 @@ class ClipCoco(nn.Module):
 
     def forward(self, img, input_ids, attention_mask, inter_features=False, interpolate_pos_encoding=False):
         img_features = self.img_encoder(
-            img, 
+            img,
             interpolate_pos_encoding=interpolate_pos_encoding
         )
-        
+
         text_features = self.text_encoder(
-            input_ids=input_ids, 
+            input_ids=input_ids,
             attention_mask=attention_mask
         )
 
@@ -170,7 +170,7 @@ class ClipCoco(nn.Module):
         return (img_proj, text_proj)
 
 
-# Prepare text model for layer-wise learning.
+# Add blocks to the text encoder for layer-wise training (earlier blocks are frozen).
 def prep_text_model(text_model, num_layers, layer_class, weights_dir=None):
 
     # Freeze current layers.
@@ -179,15 +179,15 @@ def prep_text_model(text_model, num_layers, layer_class, weights_dir=None):
             param.requires_grad = False
     else:
         if weights_dir is not None:
-            # At the first stage, load pretrained weights for embedding layer .
+            # At the first stage, load pretrained weights for the embedding layer.
             layer_weights = torch.load(os.path.join(weights_dir, 'distilbert_embeddings.pth'))
             text_model.model.embeddings.load_state_dict(layer_weights)
 
-    
+
     for i in range(num_layers):
-        # Add a new layer.  
+        # Add a new layer.
         text_model.model.transformer.layer.append(layer_class(text_model.model.config))
-        text_model.model.config.num_hidden_layers += 1 
+        text_model.model.config.num_hidden_layers += 1
 
         if weights_dir is not None:
             # Load pre-trained weights.
@@ -198,7 +198,7 @@ def prep_text_model(text_model, num_layers, layer_class, weights_dir=None):
     return text_model
 
 
-# Prepare image model for layer-wise learning.
+# Add blocks to the image encoder for layer-wise training (earlier blocks are frozen).
 def prep_img_model(img_model, num_layers, layer_class, weights_dir=None):
 
     # Freeze current layers.
@@ -206,22 +206,19 @@ def prep_img_model(img_model, num_layers, layer_class, weights_dir=None):
         for param in img_model.parameters():
             param.requires_grad = False
 
-        # Unfreeze last norm layer in ViT.
+        # Unfreeze the final layernorm in ViT.
         for param in img_model.model.layernorm.parameters():
             param.requires_grad = True
     else:
         if weights_dir is not None:
-            # At the first stage, load pretrained weights for embedding layer and layernorm.
+            # At the first stage, load pretrained weights for the embedding layer.
             layer_weights = torch.load(os.path.join(weights_dir, 'vit_embeddings.pth'))
             img_model.model.embeddings.load_state_dict(layer_weights)
 
-            # layer_weights = torch.load(os.path.join(weights_dir, 'vit_layernorm.pth'))
-            # img_model.model.layernorm.load_state_dict(layer_weights)
-
     for i in range(num_layers):
-        # Add a new layer. 
+        # Add a new layer.
         img_model.model.encoder.layer.append(layer_class(img_model.model.config))
-        img_model.model.config.num_hidden_layers += 1 
+        img_model.model.config.num_hidden_layers += 1
 
         if weights_dir is not None:
             # Load pre-trained weights.
@@ -232,7 +229,7 @@ def prep_img_model(img_model, num_layers, layer_class, weights_dir=None):
     return img_model
 
 
-# Prepare audio model for layer-wise learning.
+# Add blocks to the audio encoder for layer-wise training (earlier blocks are frozen).
 def prep_audio_model(audio_model, num_layers, layer_class, weights_dir=None):
 
     # Freeze current layers.
@@ -240,22 +237,19 @@ def prep_audio_model(audio_model, num_layers, layer_class, weights_dir=None):
         for param in audio_model.parameters():
             param.requires_grad = False
 
-        # Unfreeze last norm layer in ViT.
+        # Unfreeze the final layernorm in AST.
         for param in audio_model.model.layernorm.parameters():
             param.requires_grad = True
     else:
         if weights_dir is not None:
-            # At the first stage, load pretrained weights for embedding layer and layernorm.
+            # At the first stage, load pretrained weights for the embedding layer.
             layer_weights = torch.load(os.path.join(weights_dir, 'ast_embeddings.pth'))
             audio_model.model.embeddings.load_state_dict(layer_weights)
-    
-            # layer_weights = torch.load(os.path.join(weights_dir, 'vit_layernorm.pth'))
-            # img_model.model.layernorm.load_state_dict(layer_weights)
 
     for i in range(num_layers):
-        # Add a new layer. 
+        # Add a new layer.
         audio_model.model.encoder.layer.append(layer_class(audio_model.model.config))
-        audio_model.model.config.num_hidden_layers += 1 
+        audio_model.model.config.num_hidden_layers += 1
 
         if weights_dir is not None:
             # Load pre-trained weights.
@@ -266,7 +260,7 @@ def prep_audio_model(audio_model, num_layers, layer_class, weights_dir=None):
     return audio_model
 
 
-# Prepare text model for progressive learning.
+# Add blocks to the text encoder for progressive training (earlier blocks stay trainable).
 def prep_text_model_prog(text_model, num_layers, layer_class, weights_dir=None):
 
     # At the first stage, load pretrained weights for embedding layer.
@@ -275,9 +269,9 @@ def prep_text_model_prog(text_model, num_layers, layer_class, weights_dir=None):
         text_model.model.embeddings.load_state_dict(layer_weights)
 
     for i in range(num_layers):
-        # Add a new layer.  
+        # Add a new layer.
         text_model.model.transformer.layer.append(layer_class(text_model.model.config))
-        text_model.model.config.num_hidden_layers += 1 
+        text_model.model.config.num_hidden_layers += 1
 
         if weights_dir is not None:
             # Load pre-trained weights.
@@ -288,21 +282,18 @@ def prep_text_model_prog(text_model, num_layers, layer_class, weights_dir=None):
     return text_model
 
 
-# Prepare image model for progressive learning.
+# Add blocks to the image encoder for progressive training (earlier blocks stay trainable).
 def prep_img_model_prog(img_model, num_layers, layer_class, weights_dir=None):
 
-    # At the first stage, load pretrained weights for embedding layer and layernorm.
+    # At the first stage, load pretrained weights for the embedding layer.
     if len(img_model.model.encoder.layer) < 1 and weights_dir is not None:
         layer_weights = torch.load(os.path.join(weights_dir, 'vit_embeddings.pth'))
         img_model.model.embeddings.load_state_dict(layer_weights)
 
-        # layer_weights = torch.load(os.path.join(weights_dir, 'vit_layernorm.pth'))
-        # img_model.model.layernorm.load_state_dict(layer_weights)
-
     for i in range(num_layers):
-        # Add a new layer. 
+        # Add a new layer.
         img_model.model.encoder.layer.append(layer_class(img_model.model.config))
-        img_model.model.config.num_hidden_layers += 1 
+        img_model.model.config.num_hidden_layers += 1
 
         if weights_dir is not None:
             # Load pre-trained weights.
@@ -313,21 +304,18 @@ def prep_img_model_prog(img_model, num_layers, layer_class, weights_dir=None):
     return img_model
 
 
-# Prepare audio model for progressive learning.
+# Add blocks to the audio encoder for progressive training (earlier blocks stay trainable).
 def prep_audio_model_prog(audio_model, num_layers, layer_class, weights_dir=None):
 
-    # At the first stage, load pretrained weights for embedding layer and layernorm.
+    # At the first stage, load pretrained weights for the embedding layer.
     if len(audio_model.model.encoder.layer) < 1 and weights_dir is not None:
         layer_weights = torch.load(os.path.join(weights_dir, 'ast_embeddings.pth'))
         audio_model.model.embeddings.load_state_dict(layer_weights)
 
-        # layer_weights = torch.load(os.path.join(weights_dir, 'vit_layernorm.pth'))
-        # img_model.model.layernorm.load_state_dict(layer_weights)
-
     for i in range(num_layers):
-        # Add a new layer. 
+        # Add a new layer.
         audio_model.model.encoder.layer.append(layer_class(audio_model.model.config))
-        audio_model.model.config.num_hidden_layers += 1 
+        audio_model.model.config.num_hidden_layers += 1
 
         if weights_dir is not None:
             # Load pre-trained weights.
@@ -361,7 +349,7 @@ class SupAdvance(nn.Module):
 
         img_proj = self.img_proj_head(img_features)
         audio_proj = self.audio_proj_head(audio_features)
-        
+
         concat_proj = torch.cat((img_proj, audio_proj), dim=-1)
 
         label_pred = self.pred_head(concat_proj)
@@ -396,7 +384,7 @@ class SupAdvanceFuse(nn.Module):
 
         img_proj = self.img_proj_head(img_features)
         audio_proj = self.audio_proj_head(audio_features)
-        
+
         fused_proj = self.fusion_head(img_proj, audio_proj)
 
         label_pred = self.pred_head(fused_proj)
@@ -431,7 +419,7 @@ class SupUCIHARFuse(nn.Module):
 
         acc_proj = self.acc_proj_head(acc_features)
         gyro_proj = self.gyro_proj_head(gyro_features)
-        
+
         fused_proj = self.fusion_head(acc_proj, gyro_proj)
 
         label_pred = self.pred_head(fused_proj)
@@ -467,23 +455,23 @@ class FusionHeadAtten(nn.Module):
     def __init__(self, projection_dim):
         super().__init__()
 
-        attn_in_dim = 2 * projection_dim 
+        attn_in_dim = 2 * projection_dim
         head_in_dim = projection_dim
         num_channels = 2   # Number of modalities.
-        
+
         self.attention = nn.Sequential(
             nn.Linear(attn_in_dim, head_in_dim),
             nn.Softmax(-1),
         )
-                     
+
         self.encoding_projection = nn.ModuleList([
             nn.Linear(head_in_dim, projection_dim) for i in range(10)
         ])
-        
+
 
     def forward(self, img_proj, audio_proj):
         concat_proj = torch.cat((img_proj, audio_proj), dim=-1)
-        
+
         embeddings = [img_proj, audio_proj]
         concatenated_in = torch.cat(
             [embedding for embedding in embeddings], dim=-1
@@ -494,7 +482,7 @@ class FusionHeadAtten(nn.Module):
         for embedding, projection in zip(embeddings, self.encoding_projection):
             projected_embedding = projection(embedding)
             projected_embeddings.append(projected_embedding)
-        
+
         for i in range(len(projected_embeddings)):
             projected_embeddings[i] = (
                 attention_weights[:, i].unsqueeze(-1) * projected_embeddings[i]
@@ -518,7 +506,7 @@ class FusionHeadCoAtten(nn.Module):
         # Project.
         img_proj = torch.tanh(self.linear(img_proj.view(-1, self.hidden_dim))).view(img_proj.size()) #B x n + 1 x l
         img_proj = img_proj.unsqueeze(dim=-1)
-        
+
         # Co-attention
         audio_proj = audio_proj.unsqueeze(dim=-1)
         audio_proj_t = torch.transpose(audio_proj, 1, 2)  #B x l x m + 1
@@ -538,7 +526,7 @@ class FusionHeadCoAtten(nn.Module):
         fused_proj = torch.cat((concat_proj, fused_proj), dim=-1)
         return fused_proj
 
-        
+
 class SupAdvanceHGB(nn.Module):
     def __init__(
         self,
@@ -577,7 +565,7 @@ class SupAdvanceHGB(nn.Module):
 
         if inter_features:
             return (img_features, audio_features), (img_proj, audio_proj), label_pred, img_pred, audio_pred
-        
+
         return label_pred
 
 
@@ -588,7 +576,7 @@ class ClipCocoAdapt(nn.Module):
         text_encoder,
         img_proj_head,
         text_proj_head,
-        img_adapter, 
+        img_adapter,
         text_adapter,
     ):
         super().__init__()
@@ -604,9 +592,9 @@ class ClipCocoAdapt(nn.Module):
         # interpolate_pos_encoding in the input is not used.
         # It is there to be consistent and not break the code.
         img_features = self.img_encoder(img)
-        
+
         text_features = self.text_encoder(
-            input_ids=input_ids, 
+            input_ids=input_ids,
             attention_mask=attention_mask
         )
 
@@ -635,7 +623,7 @@ class ImageEncoderResNet(nn.Module):
             self.model = ResNetModel.from_pretrained(model_name)
         else:
             raise ValueError('config or model_name required.')
-            
+
         for p in self.model.parameters():
             p.requires_grad = is_trainable
 
@@ -665,7 +653,7 @@ class TextEncoderMobileBert(nn.Module):
         for p in self.model.parameters():
             p.requires_grad = is_trainable
 
-        # We are using the CLS token hidden representation as the sentence's embedding.
+        # Use the CLS token's hidden state as the sentence embedding.
         self.target_token_idx = 0
 
     def forward(self, input_ids, attention_mask):
@@ -681,7 +669,7 @@ def get_adapter(dim_1, dim_2):
     return adapter
 
 
-# Prepare text model for layer-wise learning.
+# Add blocks to the text encoder for layer-wise training (earlier blocks are frozen).
 def prep_text_model_mobilebert(text_model, num_layers, layer_class, weights_dir):
 
     # Freeze current layers.
@@ -689,15 +677,15 @@ def prep_text_model_mobilebert(text_model, num_layers, layer_class, weights_dir)
         for param in text_model.parameters():
             param.requires_grad = False
     else:
-        # At the first stage, load pretrained weights for embedding layer .
+        # At the first stage, load pretrained weights for the embedding layer.
         layer_weights = torch.load(os.path.join(weights_dir, 'mobilebert_embeddings.pth'))
         text_model.model.embeddings.load_state_dict(layer_weights)
 
-    
+
     for i in range(num_layers):
-        # Add a new layer.  
+        # Add a new layer.
         text_model.model.encoder.layer.append(layer_class(text_model.model.config))
-        text_model.model.config.num_hidden_layers += 1 
+        text_model.model.config.num_hidden_layers += 1
 
         # Load pre-trained weights.
         layer_idx = text_model.model.config.num_hidden_layers - 1
@@ -707,11 +695,11 @@ def prep_text_model_mobilebert(text_model, num_layers, layer_class, weights_dir)
     return text_model
 
 
-# Prepare image model for layer-wise learning.
+# Add blocks to the image encoder for layer-wise training (earlier blocks are frozen).
 def prep_img_model_resnet(img_model, num_layers, layer_class, weights_dir):
 
     config = img_model.model.config
-    
+
     # Freeze current layers.
     if len(img_model.model.encoder.stages) > 0:
         for param in img_model.parameters():
@@ -733,20 +721,20 @@ def prep_img_model_resnet(img_model, num_layers, layer_class, weights_dir):
         layer_idx = len(img_model.model.encoder.stages) - 1
         layer_weights = torch.load(os.path.join(weights_dir, 'stage_{}.pth'.format(layer_idx)))
         img_model.model.encoder.stages[layer_idx].load_state_dict(layer_weights)
-        
+
         num_layers -= 1
-    
+
     in_out_channels = list(zip(config.hidden_sizes, config.hidden_sizes[1:]))
     depths = config.depths[1:]
-    
+
     for i in range(num_layers):
 
         layer_idx = len(img_model.model.encoder.stages) - 1
         (in_channels, out_channels) = in_out_channels[layer_idx]
         depth = depths[layer_idx]
         stage = layer_class(config, in_channels, out_channels, depth=depth)
-        
-        # Add a new layer. 
+
+        # Add a new layer.
         img_model.model.encoder.stages.append(stage)
 
         # Load pre-trained weights.
@@ -756,7 +744,7 @@ def prep_img_model_resnet(img_model, num_layers, layer_class, weights_dir):
     return img_model
 
 
-# Prepare text model for progressive learning.
+# Add blocks to the text encoder for progressive training (earlier blocks stay trainable).
 def prep_text_model_prog_mobilebert(text_model, num_layers, layer_class, weights_dir=None):
 
     # At the first stage, load pretrained weights for embedding layer.
@@ -765,9 +753,9 @@ def prep_text_model_prog_mobilebert(text_model, num_layers, layer_class, weights
         text_model.model.embeddings.load_state_dict(layer_weights)
 
     for i in range(num_layers):
-        # Add a new layer.  
+        # Add a new layer.
         text_model.model.encoder.layer.append(layer_class(text_model.model.config))
-        text_model.model.config.num_hidden_layers += 1 
+        text_model.model.config.num_hidden_layers += 1
 
         if weights_dir is not None:
             # Load pre-trained weights.
@@ -778,12 +766,12 @@ def prep_text_model_prog_mobilebert(text_model, num_layers, layer_class, weights
     return text_model
 
 
-# Prepare image model for progressive learning.
+# Add blocks to the image encoder for progressive training (earlier blocks stay trainable).
 def prep_img_model_prog_resnet(img_model, num_layers, layer_class, weights_dir=None):
-    
+
     config = img_model.model.config
-    
-    # At the first stage, load pretrained weights for embedding layer and layernorm.
+
+    # At the first stage, load pretrained weights for the embedding layer.
     if len(img_model.model.encoder.stages) < 1 and weights_dir is not None:
         layer_weights = torch.load(os.path.join(weights_dir, 'embedder.pth'))
         img_model.model.embedder.load_state_dict(layer_weights)
@@ -800,20 +788,20 @@ def prep_img_model_prog_resnet(img_model, num_layers, layer_class, weights_dir=N
         layer_idx = len(img_model.model.encoder.stages) - 1
         layer_weights = torch.load(os.path.join(weights_dir, 'stage_{}.pth'.format(layer_idx)))
         img_model.model.encoder.stages[layer_idx].load_state_dict(layer_weights)
-        
+
         num_layers -= 1
 
     in_out_channels = list(zip(config.hidden_sizes, config.hidden_sizes[1:]))
     depths = config.depths[1:]
-    
+
     for i in range(num_layers):
 
         layer_idx = len(img_model.model.encoder.stages) - 1
         (in_channels, out_channels) = in_out_channels[layer_idx]
         depth = depths[layer_idx]
         stage = layer_class(config, in_channels, out_channels, depth=depth)
-        
-        # Add a new layer. 
+
+        # Add a new layer.
         img_model.model.encoder.stages.append(stage)
 
         if weights_dir is not None:
@@ -831,7 +819,7 @@ class SupAdvanceFuseAdapt(nn.Module):
         audio_encoder,
         img_proj_head,
         audio_proj_head,
-        img_adapter, 
+        img_adapter,
         audio_adapter,
         fusion_head,
         pred_head,
@@ -856,7 +844,7 @@ class SupAdvanceFuseAdapt(nn.Module):
 
         img_proj = self.img_proj_head(img_adapt)
         audio_proj = self.audio_proj_head(audio_adapt)
-        
+
         fused_proj = self.fusion_head(img_proj, audio_proj)
 
         label_pred = self.pred_head(fused_proj)
@@ -864,4 +852,3 @@ class SupAdvanceFuseAdapt(nn.Module):
         if inter_features:
             return (img_features, audio_features), (img_proj, audio_proj), label_pred
         return label_pred
-        
